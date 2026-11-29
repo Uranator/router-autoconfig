@@ -1,0 +1,15 @@
+# Secrets and keys
+*.key
+*.pem
+*secret*
+configs/*.conf.bak
+
+# Dependencies
+node_modules/
+
+# macOS
+.DS_Store
+
+# Generated artifacts (CI outputs - keep in repo)
+!generated/
+!sub-builder/config-sub-platform/generated/
