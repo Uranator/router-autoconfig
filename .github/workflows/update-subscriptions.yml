@@ -2,7 +2,7 @@ name: Update Subscriptions
 
 on:
   schedule:
-    - cron: "0 * * * *"  # Every hour
+    - cron: "*/15 * * * *"  # Every 15 minutes
   workflow_dispatch:
 
 jobs:
@@ -16,20 +16,23 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl jq
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         working-directory: ./sub-builder/config-sub-platform
         run: pip install -r requirements.txt
 
       - name: Run subscription pipeline
         working-directory: ./sub-builder/config-sub-platform
         env:
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
           VPS_UUID: ${{ secrets.VPS_UUID }}
           VPS_PBK: ${{ secrets.VPS_PBK }}
           VPS_SID: ${{ secrets.VPS_SID }}
@@ -39,6 +42,17 @@ jobs:
         run: |
           mkdir -p generated
           cp -r sub-builder/config-sub-platform/generated/* generated/ 2>/dev/null || true
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: subscription-artifacts
+          path: |
+            generated/mix.txt
+            generated/clash.yaml
+            generated/sing-box.json
+            generated/verified.txt
+          retention-days: 7
 
       - name: Commit and push generated files
         run: |
