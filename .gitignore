@@ -4,6 +4,9 @@
 *secret*
 configs/*.conf.bak
 
+# Generated client configs (contain secrets)
+generated/clients/
+
 # Dependencies
 node_modules/
 

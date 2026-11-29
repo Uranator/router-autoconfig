@@ -30,6 +30,9 @@ jobs:
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          VPS_UUID: ${{ secrets.VPS_UUID }}
+          VPS_PBK: ${{ secrets.VPS_PBK }}
+          VPS_SID: ${{ secrets.VPS_SID }}
         run: python main.py
 
       - name: Copy generated files to main repo
