@@ -1,0 +1,60 @@
+name: Build Raw Node Pool
+
+on:
+  schedule:
+    - cron: "0 * * * *"  # Every hour at minute 0
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: pip install aiohttp pyyaml
+
+      - name: Build raw node pool (no ping test)
+        run: python scripts/build_raw_pool.py
+
+      - name: Verify output
+        run: |
+          base64 -d generated/raw-nodes.txt > /dev/null || exit 1
+          lines=$(base64 -d generated/raw-nodes.txt | wc -l)
+          echo "Nodes in raw-nodes.txt: $lines"
+          if [ "$lines" -lt 50 ]; then
+            echo "::error::Less than 50 nodes in raw-nodes.txt"
+            exit 1
+          fi
+
+      - name: Commit and push generated files
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add generated/raw-nodes.txt generated/raw-nodes_plain.txt
+          git diff --staged --quiet || git commit -m "chore(pool): update raw node pool $(date -u +'%Y-%m-%d %H:%M') [skip ci]"
+          git pull --rebase origin main
+          git push
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-node-pool
+          path: |
+            generated/raw-nodes.txt
+            generated/raw-nodes_plain.txt
+          retention-days: 7
