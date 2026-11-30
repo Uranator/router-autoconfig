@@ -2,13 +2,13 @@
 """
 Subscription Pipeline for Router-Autoconfig (GitHub Actions side)
 Fetches VLESS/Hysteria2/Shadowsocks/Trojan configs from 10 public sources,
-parses, deduplicates by IP, outputs RAW candidate pool.
+parses, validates protocol requirements, deduplicates by IP, outputs RAW candidate pool.
 
 This runs in GitHub Actions (US/EU) - NO PING TESTS HERE.
 Ping testing happens on the router in Russia.
 
 Outputs:
-- generated/raw-nodes.txt (Base64, all parsed nodes)
+- generated/raw-nodes.txt (Base64, all parsed valid nodes)
 - generated/raw-nodes_plain.txt (plain text)
 
 Usage:
@@ -46,7 +46,7 @@ SOURCES = [
 ]
 
 # ──────────────────────────────────────────────────────────────
-# Configuration
+# Target Protocols & Parameters (User Requirements)
 # ──────────────────────────────────────────────────────────────
 SUPPORTED_PROTOCOLS = {"vless", "hysteria2", "shadowsocks", "trojan"}
 
@@ -56,6 +56,87 @@ URL_PATTERNS = [
     (r"ss://([^\s]+)", "shadowsocks"),
     (r"trojan://([^\s]+)", "trojan"),
 ]
+
+
+# ──────────────────────────────────────────────────────────────
+# Validation Functions
+# ──────────────────────────────────────────────────────────────
+
+def validate_vless_node(node: "ProxyNode") -> bool:
+    """Validate VLESS node matches our requirements"""
+    if node.protocol != "vless":
+        return False
+    
+    # Must be Reality or TLS
+    if not (node.reality or node.tls):
+        return False
+    
+    # Transport must be tcp, grpc, or xhttp
+    if node.type_ not in ["tcp", "grpc", "xhttp"]:
+        return False
+    
+    # Reality must have pbk and sid
+    if node.reality:
+        if not node.pbk or not node.sid:
+            return False
+    
+    # Flow should be xtls-rprx-vision for Reality
+    if node.reality and node.flow not in ["xtls-rprx-vision", "xtls-rprx-vision-udp443"]:
+        # Allow but warn
+        pass
+    
+    # Fingerprint must be chrome/edge/safari/firefox for Reality
+    if node.reality and node.fp not in ["chrome", "edge", "safari", "firefox"]:
+        return False
+    
+    # Must have sni for Reality/TLS
+    if not node.sni:
+        return False
+    
+    return True
+
+
+def validate_hysteria2_node(node: "ProxyNode") -> bool:
+    """Validate Hysteria2 node"""
+    if node.protocol != "hysteria2":
+        return False
+    # Must have auth/password
+    if not (node.auth or node.password):
+        return False
+    # Must have sni for TLS
+    if not node.sni:
+        return False
+    # ObFS should be salamander or none
+    if node.obfs and node.obfs not in ["salamander", "none"]:
+        return False
+    return True
+
+
+def validate_trojan_node(node: "ProxyNode") -> bool:
+    """Validate Trojan node"""
+    if node.protocol != "trojan":
+        return False
+    if not node.tls:
+        return False
+    if not node.sni:
+        return False
+    if node.fp not in ["chrome", "edge", "safari", "firefox"]:
+        return False
+    return True
+
+
+def validate_node(node: "ProxyNode") -> bool:
+    """Validate node against our protocol requirements"""
+    if node.protocol == "vless":
+        return validate_vless_node(node)
+    elif node.protocol == "hysteria2":
+        return validate_hysteria2_node(node)
+    elif node.protocol == "trojan":
+        return validate_trojan_node(node)
+    elif node.protocol == "shadowsocks":
+        # SS 2022 is acceptable
+        return True
+    return False
 
 
 # ──────────────────────────────────────────────────────────────
@@ -126,8 +207,99 @@ class ProxyNode:
 
 
 # ──────────────────────────────────────────────────────────────
+# Validation Functions
+# ──────────────────────────────────────────────────────────────
+
+
+
+
+# ──────────────────────────────────────────────────────────────
+# Data Classes
+# ──────────────────────────────────────────────────────────────
+@dataclass
+class ProxyNode:
+    name: str
+    server: str
+    port: int
+    protocol: str
+    uuid: Optional[str] = None
+    password: Optional[str] = None
+    auth: Optional[str] = None
+    flow: Optional[str] = None
+    tls: bool = True
+    sni: Optional[str] = None
+    reality: bool = False
+    pbk: Optional[str] = None
+    sid: Optional[str] = None
+    fp: str = "chrome"
+    type_: str = "tcp"
+    path: Optional[str] = None
+    host: Optional[str] = None
+    obfs: Optional[str] = None
+    raw: str = ""
+
+    def to_url(self) -> str:
+        if self.protocol == "vless":
+            return self.to_vless_url()
+        elif self.protocol == "hysteria2":
+            return self.to_hysteria2_url()
+        elif self.protocol == "shadowsocks":
+            return self.to_shadowsocks_url()
+        elif self.protocol == "trojan":
+            return self.to_trojan_url()
+        return ""
+
+    def to_vless_url(self) -> str:
+        params = {
+            "type": self.type_, "security": "reality" if self.reality else ("tls" if self.tls else "none"),
+            "flow": self.flow or "", "sni": self.sni or "", "fp": self.fp,
+            "pbk": self.pbk or "", "sid": self.sid or "",
+            "path": self.path or "", "host": self.host or "",
+        }
+        params = {k: v for k, v in params.items() if v}
+        query = urllib.parse.urlencode(params)
+        return f"vless://{self.uuid}@{self.server}:{self.port}?{query}#{urllib.parse.quote(self.name)}"
+
+    def to_hysteria2_url(self) -> str:
+        params = {"obfs": self.obfs or "salamander", "password": self.auth or self.password or "",
+                  "sni": self.sni or "", "alpn": "h3"}
+        params = {k: v for k, v in params.items() if v}
+        query = urllib.parse.urlencode(params)
+        auth = self.auth or self.password or ""
+        return f"hysteria2://{auth}@{self.server}:{self.port}?{query}#{urllib.parse.quote(self.name)}"
+
+    def to_shadowsocks_url(self) -> str:
+        userinfo = base64.b64encode(f"{self.password}".encode()).decode()
+        return f"ss://{userinfo}@{self.server}:{self.port}#{urllib.parse.quote(self.name)}"
+
+    def to_trojan_url(self) -> str:
+        params = {"security": "tls", "sni": self.sni or "", "fp": self.fp,
+                  "type": self.type_, "path": self.path or "", "host": self.host or ""}
+        params = {k: v for k, v in params.items() if v}
+        query = urllib.parse.urlencode(params)
+        return f"trojan://{self.password}@{self.server}:{self.port}?{query}#{urllib.parse.quote(self.name)}"
+
+
+# ──────────────────────────────────────────────────────────────
+# Validation Functions
+# ──────────────────────────────────────────────────────────────
+
+
+
+
+# ──────────────────────────────────────────────────────────────
 # Parsers
 # ──────────────────────────────────────────────────────────────
+SUPPORTED_PROTOCOLS = {"vless", "hysteria2", "shadowsocks", "trojan"}
+
+URL_PATTERNS = [
+    (r"vless://([^\s]+)", "vless"),
+    (r"hysteria2://([^\s]+)", "hysteria2"),
+    (r"ss://([^\s]+)", "shadowsocks"),
+    (r"trojan://([^\s]+)", "trojan"),
+]
+
+
 def parse_vless_url(url: str) -> Optional[ProxyNode]:
     try:
         parsed = urllib.parse.urlparse(url)
@@ -307,14 +479,16 @@ async def main():
 
     print(f"\nTotal URLs collected: {len(all_urls)}")
 
-    # 2. Parse all URLs
-    print("\n🔍 Parsing URLs...")
+    # 2. Parse all URLs with validation
+    print("\n🔍 Parsing URLs with protocol validation...")
     all_nodes = []
     seen_ips: Set[str] = set()
 
     for url in all_urls:
         node = parse_proxy_line(url)
         if node:
+            if not validate_node(node):
+                continue
             try:
                 resolved = await asyncio.get_event_loop().getaddrinfo(node.server, None, family=socket.AF_INET)
                 ips = [r[4][0] for r in resolved]
@@ -328,16 +502,23 @@ async def main():
             if node.protocol in SUPPORTED_PROTOCOLS:
                 all_nodes.append(node)
 
-    print(f"Parsed {len(all_nodes)} unique nodes (deduped by IP)")
+    print(f"Parsed {len(all_nodes)} unique VALID nodes (deduped by IP)")
 
     if not all_nodes:
         print("❌ No valid nodes found!")
         sys.exit(1)
 
-    # 3. Output RAW pool (all nodes, no filtering)
-    print(f"\n📦 RAW pool: {len(all_nodes)} nodes (all protocols)")
+    # 3. Output RAW pool (all valid nodes, no ping filtering)
+    print(f"\n📦 RAW pool: {len(all_nodes)} valid nodes")
     for i, node in enumerate(all_nodes[:10], 1):
-        print(f"  {i:2d}. {node.name[:50]:50s} {node.server}:{node.port} ({node.protocol})")
+        proto_info = f"{node.protocol}"
+        if node.protocol == "vless":
+            proto_info += f" ({node.type_})"
+            if node.reality:
+                proto_info += " REALITY"
+            elif node.tls:
+                proto_info += " TLS"
+        print(f"  {i:2d}. {node.name[:50]:50s} {node.server}:{node.port} ({proto_info})")
     if len(all_nodes) > 10:
         print(f"  ... and {len(all_nodes) - 10} more")
 
@@ -354,7 +535,7 @@ async def main():
     with open(plain_output, "w") as f:
         f.write("\n".join(output_lines))
 
-    print(f"\n✅ Written {len(all_nodes)} raw nodes to {args.output}")
+    print(f"\n✅ Written {len(all_nodes)} VALID raw nodes to {args.output}")
     print(f"   Plain: {plain_output}")
     print(f"   Raw URL: https://raw.githubusercontent.com/Uranator/router-autoconfig/main/{args.output}")
     print(f"\n⚠️  NOTE: This is RAW pool. Ping testing MUST run on router in Russia!")
