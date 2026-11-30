@@ -2,7 +2,10 @@
 """
 Subscription Pipeline for Router-Autoconfig
 Fetches VLESS/Hysteria2/Shadowsocks/Trojan configs from 10 public sources,
-tests ping (<1000ms), filters and outputs top 30 nodes.
+tests TCP ping (<1000ms), filters and outputs top 30 nodes.
+
+NOTE: Full connectivity test (via proxy) should run on the ROUTER itself,
+not in GitHub Actions. This script does: fetch -> parse -> dedup -> ping -> top30.
 
 Usage:
     python scripts/build_subscription.py
@@ -47,6 +50,15 @@ CONCURRENT_TESTS = 20
 
 SUPPORTED_PROTOCOLS = {"vless", "hysteria2", "shadowsocks", "trojan"}
 
+# Bad ASNs (blocked/poor in Russia)
+BAD_ASNS = {
+    24940,  # Hetzner
+    14061,  # DigitalOcean
+    16276,  # OVH
+    20473,  # Vultr
+    63949,  # Linode
+}
+
 URL_PATTERNS = [
     (r"vless://([^\s]+)", "vless"),
     (r"hysteria2://([^\s]+)", "hysteria2"),
@@ -80,6 +92,7 @@ class ProxyNode:
     obfs: Optional[str] = None
     raw: str = ""
     ping_ms: Optional[int] = None
+    asn: Optional[int] = None
 
     def to_url(self) -> str:
         if self.protocol == "vless":
