@@ -70,6 +70,20 @@ System → Backup/Flash Firmware → Flash new firmware image → выберит
 
 **VPN Outbound:** `vps_vless` → 138.124.112.202:443 (VLESS+Reality, flow=xtls-rprx-vision)
 
+### 📋 Community Lists в Direct_RU
+
+Секция `Direct_RU` использует 4 списка сообщества из [Dushnilin/tachyon-lists](https://github.com/Dushnilin/tachyon-lists):
+
+| Список | Описание | Действие | Источник (Tachyon .trs) |
+|--------|----------|----------|-------------------------|
+| `ru_whitelist` | Белый список РФ — Госуслуги, банки, маркетплейсы, капчи, госсайты | Direct | `release/tachyon/ru_whitelist.trs` |
+| `ru_domains` | Рунет и СНГ — доменные зоны .ru, .рф, .su, .by, .kz и компании РФ | Direct | `release/tachyon/ru_domains.trs` |
+| `ru_only_inside` | Только из РФ — госпорталы, банки, сервисы, блокирующие VPN IP | Direct | `release/tachyon/ru_only_inside.trs` |
+| `russia_outside` | Россия (снаружи) — сервисы РФ для доступа из-за рубежа (банки, маркетплейсы, кинотеатры) | Proxy (из-за рубежа) / Direct (в РФ) | `release/tachyon/russia_outside.trs` |
+
+Все списки подключены через `community_lists` (built-in) и `rule_set` (прямые URL к .trs файлам) для гарантированного автообновления.
+
+
 ## 🔄 Автоматизация
 
 | Workflow | Триггер | Что делает |
