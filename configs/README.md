@@ -69,3 +69,17 @@ Base template lives in `configs/templates/tachyon-base.template.conf`. All route
 ## Generated Files
 
 Files named `*-live.conf` are **generated artifacts**. Do not edit them directly — edit the template or `subscription.env` and re-run `deploy.sh`.
+
+## Автообновление конфига (cron)
+
+1. **Скачать скрипт:**
+   ```bash
+   wget -O /usr/bin/check_update.sh https://raw.githubusercontent.com/Uranator/router-autoconfig/main/configs/templates/check_update.sh
+   chmod +x /usr/bin/check_update.sh
+   ```
+
+2. **Добавить в cron (каждые 6 часов):**
+   ```bash
+   echo "0 */6 * * * /usr/bin/check_update.sh" >> /etc/crontabs/root
+   /etc/init.d/cron restart
+   ```
