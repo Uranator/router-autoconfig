@@ -1,85 +1,100 @@
-# Router Configs Directory
+# Router Autoconfig
 
-This directory contains per-router configuration folders and shared templates.
+Автоматизированное развёртывание конфигурации Tachyon для парка роутеров.
 
-## Structure
+## Структура
 
 ```
 configs/
-├── templates/                 # Base templates (shared)
-│   └── tachyon-base.template.conf
-├── l-jeans/                   # Example router folder
-│   ├── deploy.sh              # Deploy script (copy & customize)
-│   ├── subscription.env       # Subscription credentials (EDIT THIS)
-│   └── l-jeans-live.conf      # Generated live config (do not edit manually)
-└── <new-router>/              # Your new router folder here
+├── templates/
+│   └── tachyon-base.template.conf    # Базовый шаблон с плейсхолдерами
+├── tgp/                              # TGP роутер
+│   ├── subscription.env              # Конфиг подписки
+│   └── deploy.sh                     # Скрипт развёртывания
+├── jeka-d/                           # Jeka D роутер
+│   ├── subscription.env
+│   └── deploy.sh
+├── megadeath/                        # MegaDeath роутер
+│   ├── subscription.env
+│   └── deploy.sh
+└── l-jeans/                          # L-Jeans (уже настроен)
+    ├── subscription.env
+    └── deploy.sh
 ```
 
-## Adding a New Router
+## Плейсхолдеры в шаблоне
 
-1. **Create a new folder** under `configs/` with your router name:
+| Плейсхолдер | Источник | Описание |
+|-------------|----------|----------|
+| `{{VPN_SUBSCRIPTION_URL}}` | `subscription.env` | URL подписки VPN |
+| `{{ROUTER_LAN_CIDR}}` | Вычисляется из `ROUTER_LAN_IP` | Подсеть LAN (например `192.168.1.0/24`) |
+| `{{HWID}}` | Генерируется из MAC + MODEL | Уникальный ID устройства для Happ заголовков |
+| `{{ROUTER_MODEL}}` | `subscription.env` | Модель роутера (например `Cudy WR3000S v1`) |
+
+## Быстрое развёртывание на роутере
+
+```bash
+# 1. Скачай deploy.sh для своего роутера
+wget -qO /tmp/deploy.sh https://raw.githubusercontent.com/Uranator/router-autoconfig/main/configs/tgp/deploy.sh
+chmod +x /tmp/deploy.sh
+
+# 2. Создай subscription.env на роутере
+mkdir -p /etc/tachyon
+cat > /etc/tachyon/subscription.env << 'EOF'
+VPN_SUBSCRIPTION_URL=https://sub.whonet.cloud/ВАША_ПОДПИСКА
+ROUTER_HOSTNAME=tgp
+ROUTER_LAN_IP=192.168.1.1
+ROUTER_MODEL=Cudy WR3000S v1
+EOF
+
+# 3. Запусти деплой
+/tmp/deploy.sh
+```
+
+## Ручной деплой (если wget не работает)
+
+```bash
+# На Mac/PC:
+cd ~/Hermes-vaults/clean-v2/router-autoconfig/configs/tgp
+scp deploy.sh subscription.env root@192.168.1.1:/tmp/
+
+# На роутере:
+cd /tmp && chmod +x deploy.sh && ./deploy.sh
+```
+
+## Добавление нового роутера
+
+1. Создай папку: `mkdir -p configs/<router-name>`
+2. Скопируй `deploy.sh` из существующего роутера
+3. Создай `subscription.env` с настройками:
    ```bash
-   mkdir configs/my-router
+   VPN_SUBSCRIPTION_URL=https://sub.whonet.cloud/ВАША_ПОДПИСКА
+   ROUTER_HOSTNAME=<имя>
+   ROUTER_LAN_IP=192.168.X.1
+   ROUTER_MODEL=<модель роутера>
    ```
+4. Запуши в Git: `git add . && git commit -m "feat: add <router-name>" && git push`
 
-2. **Copy the deploy script** from an existing router (e.g., `l-jeans`):
-   ```bash
-   cp configs/l-jeans/deploy.sh configs/my-router/
-   chmod +x configs/my-router/deploy.sh
-   ```
+## Автообновление (cron на роутере)
 
-3. **Create `subscription.env`** with your credentials:
-   ```bash
-   cp configs/l-jeans/subscription.env configs/my-router/
-   # EDIT THIS FILE with your actual subscription details
-   ```
+```bash
+# Раз в 6 часов проверять обновления
+echo "0 */6 * * * /usr/bin/tachyon list_update_if_due" >> /etc/crontabs/root
+/etc/init.d/cron restart
+```
 
-4. **Edit `subscription.env`** — required variables:
-   ```bash
-   SUBSCRIPTION_URL="https://your-provider.com/subscribe?token=xxx"
-   ROUTER_NAME="my-router"
-   # Optional overrides:
-   # TEMPLATE="configs/templates/tachyon-base.template.conf"
-   # OUTPUT="configs/my-router/my-router-live.conf"
-   ```
+## Важные замечания
 
-5. **Run the deploy script**:
-   ```bash
-   cd configs/my-router
-   ./deploy.sh
-   ```
-   This will:
-   - Fetch the subscription
-   - Render the template with your credentials
-   - Output the live config to `<router>-live.conf`
-   - (Optionally) push to the router via SSH/SCP if configured
+- **VPN работает через manual outbound_json** в шаблоне (subscription API Tachyon не генерирует outbounds в core config)
+- **Direct_RU** - российский трафик напрямую (priority 1)
+- **AdBlock** - блокировка рекламы (priority 5)  
+- **VPN_All** - всё остальное через VPN (priority 10)
+- **Default route = direct** - фоллбэк при падении VPN
 
-## Important: VPN Disabled → Internet Still Works
+## Подписки
 
-When a VPN section in the template has `enabled=0`, the generated config sets `default_route='direct'`.
-
-**Result:** Traffic bypasses the VPN tunnel and goes straight out the WAN interface. The router stays online and reachable even when all VPN upstreams are disabled.
-
-Do **not** remove the `default_route` logic from the template — it is the fallback that keeps the router functional.
-
-## Template Location
-
-Base template lives in `configs/templates/tachyon-base.template.conf`. All router folders should reference this (or their own copy) via the `TEMPLATE` variable in `subscription.env`.
-
-## Generated Files
-
-Files named `*-live.conf` are **generated artifacts**. Do not edit them directly — edit the template or `subscription.env` and re-run `deploy.sh`.
-
-## Автообновление конфига (cron)
-
-1. **Скачать скрипт:**
-   ```bash
-   wget -O /usr/bin/check_update.sh https://raw.githubusercontent.com/Uranator/router-autoconfig/main/configs/templates/check_update.sh
-   chmod +x /usr/bin/check_update.sh
-   ```
-
-2. **Добавить в cron (каждые 6 часов):**
-   ```bash
-   echo "0 */6 * * * /usr/bin/check_update.sh" >> /etc/crontabs/root
-   /etc/init.d/cron restart
-   ```
+| Роутер | Подписка | Назначение |
+|--------|----------|------------|
+| TGP | `cDJqmubfzWPFbtuB` | MacBooks (3 слота) |
+| Jeka D | `FwqhPoRqmjzgkkQc` | Основная |
+| MegaDeath | `cDJqmubfzWPFbtuB` | MacBooks (3 слота) |
