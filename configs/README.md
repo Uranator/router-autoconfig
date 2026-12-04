@@ -98,3 +98,8 @@ echo "0 */6 * * * /usr/bin/tachyon list_update_if_due" >> /etc/crontabs/root
 | TGP | `cDJqmubfzWPFbtuB` | MacBooks (3 слота) |
 | Jeka D | `FwqhPoRqmjzgkkQc` | Основная |
 | MegaDeath | `cDJqmubfzWPFbtuB` | MacBooks (3 слота) |
+
+## 🚀 Что нового в шаблоне (v1.1)
+- **QUIC Reject**: UDP/443 (QUIC) отвергается с `icmpx admin-prohibited`, клиенты автоматически фоллбэчат на TCP/443 → работает через VPN.
+- Проверено на TGP: SmartTube и YouTube без зависаний.
+- Для активации на роутере — выполни `deploy.sh` заново.
